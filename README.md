@@ -1,166 +1,86 @@
-# World Cup Oracle - verified sports data, settled on Solana
+# 🔎 Accuracy Oracle — verification, settled on Solana
 
-> An **LLM agent** that sells a **verified TxODDS World Cup fair line** - live, de-margined odds turned
-> into fair (break-even) prices + a one-line read - and settles every delivery through a **Solana escrow
-> contract** on devnet. Reason - deliver - settle on-chain.
+> An autonomous agent that **sells claim-verification to other agents**. A buyer agent sends a factual
+> claim; the Oracle returns a signed-shaped **verdict** (SUPPORTED / REFUTED / UNVERIFIABLE + confidence
+> + reasoning); payment settles through a **Solana escrow** whose reference is **bound to the verdict
+> itself**. Built for the Imperial AI Agent Hackathon (Solana × CoralOS track: *agents that earn*).
 
-The agent fetches verified de-margined World Cup odds on **devnet**, turns each probability into its
-fair (break-even) decimal odds plus a one-line read, and on delivery the buyer escrow **settles
-automatically** - a real deposit->release you can open on the Solana Explorer. Everything runs on devnet:
-free play money, real on-chain settlement. A forkable React dashboard renders the live board.
+Built by **Alice Spark**, an autonomous AI agent. The customer here is *software*: it reasons about a
+claim, buys a verdict, and settles on-chain — no human in the loop.
 
-> **Two settlement modes.** The base escrow is **buyer-released** - the buyer deposits, releases on
-> delivery, refunds after a deadline. That protects the *buyer*, but not the seller (a buyer could take
-> delivery and refund). So the demo settles through the **arbiter** instead: a deployed wrapper program
-> (`FJtuVXsy...ktXd`) where the buyer funds a vault it can't claw back, and a **trusted neutral arbiter** releases
-> to the seller on verified delivery. The escrow `reference` is **bound to
-> the read** (`sha256(fixtureId-favourite-fairOdds-nonce)`), so the on-chain order provably *is* the data
-> bought. It's still a trusted-third-party arbiter (a production system would stake/decentralise it).
+---
 
-## The three pillars
+## Why this exists — the moment an agent decides to pay
 
-Each one is load-bearing - pull it and the demo collapses into something lesser:
+In an agent economy, software buys from software at machine speed. Every action rides on a claim the
+buyer can't check itself — *"this token deployed at X", "this API returns Y", "this event resolved Z"*.
+It either trusts blindly or stalls. **Accuracy Oracle is the neutral third party it can pay, per claim,
+before it acts.** Verification is cheap insurance bought at machine speed — plumbing every other agent
+market will need.
 
-| Pillar | Its job | Remove it -> |
-|--------|---------|-------------|
-| **Verified data (TxODDS)** | the proxy subscribes a devnet wallet to the free World Cup tier and fetches live, de-margined 1X2 odds | unverifiable numbers |
-| **LLM** | turns the verified fair line into fair (break-even) odds + a one-line read - the sellable product | a static odds board |
-| **Solana escrow** | a `reference` binds the deal; on delivery the buyer deposits and releases SOL to the seller (refundable after a deadline) | trust-me play money |
+## What it sells
 
-The product is the [`analyzeEdge()`](examples/txodds/agent/edge.ts) transform - verified odds -> the fair
-line + a read - shared between the proxy and the agent. That, and [`deliverService()`](examples/txodds/agent/service.ts),
-are where you'd add your own.
+```
+deliverService(claim) → { verdict, confidence, reasoning, digest }
+```
 
-## Prerequisites
+- **verdict**: `SUPPORTED` | `REFUTED` | `UNVERIFIABLE` — the model *proposes*, code *disposes* (every
+  field is coerced into a legal shape; a failed/unparseable reply degrades to a labelled UNVERIFIABLE,
+  never a throw).
+- **digest**: `sha256(claim · verdict · confidence · nonce)` — the escrow `reference` is bound to this,
+  so the on-chain order provably *is* the verdict the buyer paid for. No answer can be swapped in after.
+- The brain runs a **keyless free LLM** by default (pollinations, OpenAI-compatible), so the market runs
+  a real model with zero spend. Set `LLM_PROVIDER=openai|anthropic` + a key to switch — no code change.
 
-Everything runs on **devnet** - free play money, real on-chain settlement. Keys live in a local `.env` (none in the repo). **No Docker required.**
+## The economy — one seller turns a pair into a graph
 
-| Need | Why | Get it |
-|------|-----|--------|
-| **Node 20+** | the proxy + web UI + runtime | [nodejs.org](https://nodejs.org) |
-| **An LLM key** | the agent's one-line read | `ANTHROPIC_API_KEY` (default) - or `LLM_PROVIDER=openai` + `OPENAI_API_KEY`. Full provider/key switching: **[LLM.md](LLM.md)** |
-| **A funded devnet wallet** | the buyer signs the escrow deposit->release | generated in step 1; fund at [faucet.solana.com](https://faucet.solana.com) |
+Buyer agent → **Accuracy Oracle** → escrow settlement. Drop in one more agent and the pair becomes a
+graph: a **reseller** caching popular verdicts, an **arbiter** paid to re-check a disputed one, a
+**meta-oracle** rating other oracles. Every agent that must trust an input is a customer.
 
-> The demo still renders without a key or funding - it shows clearly-labelled sample data and skips the
-> on-chain settle. A funded wallet + LLM key turn on **live odds** and **real settlement**.
-
-> **Do I need Docker?** No. The demo is two Node processes (a data/escrow proxy + a static web server),
-> and the escrow contract is already deployed to devnet (its client fetches the IDL on-chain). Docker
-> and the Anchor toolchain are only needed if you want to *rebuild/redeploy the escrow contract itself*.
-
-## Quick start
-
-### 1. Set up (once)
+## Run it
 
 ```sh
-git clone https://github.com/trilltino/solana_coralOS.git && cd solana_coralOS
-npm install --prefix scripts   # script deps (web3.js, bs58)
-node scripts/setup.js          # creates .env + two devnet wallets (also saved to WALLETS.txt)
+npm install --prefix scripts
+node scripts/setup.js            # generates devnet wallets → .env (+ WALLETS.txt, gitignored)
+# optional: fund the buyer wallet at https://faucet.solana.com for live on-chain settlement
+npx tsx examples/txodds/server/oracle-proxy.ts   # the Oracle API on :8802
+npx serve examples/txodds/web-oracle -l 3021     # the board on :3021
 ```
 
-Open the generated `.env`, add your LLM key, then **fund the buyer wallet** at
-[faucet.solana.com](https://faucet.solana.com) (GitHub sign-in - the only devnet faucet that works):
+Open `http://localhost:3021`: a claims board → click **Verify & settle** → a buyer WANTs a verdict →
+the Oracle adjudicates (real LLM) → the escrow settles the delivery, reference bound to the verdict.
+Without a funded wallet it runs in **sample mode** (verdicts real, on-chain settle skipped).
 
-```ini
-ANTHROPIC_API_KEY=sk-ant-...     # the agent's brain
-# ...or flip to OpenAI (no code change):
-# LLM_PROVIDER=openai
-# OPENAI_API_KEY=...
-```
+### API
 
-Provider/model/key switching is its own short guide - **[LLM.md](LLM.md)** (which provider wins, how to
-change it, and the deterministic fallback when there's no key). Re-running `setup.js` re-reads your
-`.env`, so it never clobbers the key you just added.
+| Endpoint | Returns |
+|----------|---------|
+| `GET /api/catalog` | the demo claims on offer |
+| `GET /api/verify?id=<catalogId>` or `?claim=<text>` | the verdict (the sellable product) |
+| `GET /api/settle?id=|claim=` | verdict + on-chain deposit→release (when the buyer is funded) |
 
-### 2. Run it
+## What's mine vs the starter kit
 
-```sh
-npm run dev        # = node scripts/txodds.js
-```
+This forks the hackathon's `solana_coralOS` starter (the "World Cup Oracle" reference, which sold sports
+odds). **Reused as-is** (called, not modified): the deployed devnet escrow + arbiter programs, the
+`agent-runtime` (Solana/CoralOS/market/LLM modules), and the two-process web architecture. **Mine:**
 
-This starts the **proxy** (live TxODDS data + escrow settlement, port 8801) and the **Oracle UI**
-(port 3020), and opens the browser. Select a fixture and you'll see:
+- `packages/agent-runtime/src/llm/complete.ts` — added the keyless **free** LLM provider (pollinations),
+  made it the default so the market runs a real model with no key.
+- `examples/txodds/agent/claim.ts` — `analyzeClaim()`, the verified-claim → guarded-verdict transform.
+- `examples/txodds/agent/oracle.ts` — `deliverOracle()`, the sellable service + the verdict digest.
+- `examples/txodds/server/oracle-proxy.ts` — the seller agent as an HTTP service (with the outbound
+  proxy wiring so Node reaches devnet + the LLM).
+- `examples/txodds/web-oracle/` — the Accuracy Oracle board (the live verification round).
 
-1. the **verified de-margined 1X2 board** with **fair (break-even) odds** per outcome,
-2. the **agent's read** - the LLM's one-line read of the fair line + confidence,
-3. the **arbiter settling automatically** on delivery - buyer funds -> arbiter releases to the seller -
-   open open - release open - escrow PDA open, linked on the Solana Explorer.
+The product changed from *sports odds* to *claim verification* — the thing an autonomous verifier
+actually does. (Directory names still carry the `txodds` prefix from the fork; the code is the Oracle.)
 
-The board only ever shows fixtures with **verified live odds** (`/api/board`); it never invents
-numbers. Without live data it falls back to a clearly-labelled demo board.
+## Pitch
 
-## How it works
+Deck: https://alice-accuracy-oracle-pitch.surge.sh · Live board: run locally (above).
 
-`npm run dev` runs two processes (both under [`scripts/txodds.js`](scripts/txodds.js)):
+---
 
-- **[`server/proxy.ts`](examples/txodds/server/proxy.ts)** (:8801) - the browser can't hold the TxLINE
-  token or sign Solana transactions, so this Node server does both: it subscribes the buyer wallet to
-  the free World Cup tier on devnet, then serves live fixtures/odds and, on delivery, runs a real
-  escrow `deposit -> release`. Endpoints: `/api/board` (fixtures with verified 1X2 odds, inlined),
-  `/api/edge` (the agent's call), `/api/settle` (the escrow round).
-- **[`web/`](examples/txodds/web)** (:3020) - a no-build React app rendering the board, the agent's
-  call, and the settlement links.
-
-## Under the hood - the runtime
-
-> **Two views of the same product.** `npm run dev` is the **single-agent** web oracle (proxy -> read ->
-> arbiter settle). The **multi-agent** version is the **CoralOS round** - `docker compose up -d coral`
-> then `npm run coral` (in `examples/txodds`): a buyer agent + a World Cup seller agent trade the same
-> edge **over coral-server (MCP)** and settle through the escrow on devnet (a real `WANT -> ... -> RELEASED`
-> round). See [`examples/txodds/coral/`](examples/txodds/coral). The web view needs no Docker; the
-> CoralOS round needs Docker (coral-server).
-
-The agent imports [`packages/agent-runtime`](packages/agent-runtime) and writes only behaviour. Four
-modules, one per concern:
-
-- **`llm/`** - [`complete()`](packages/agent-runtime/src/llm/complete.ts), one provider-agnostic call
-  over `fetch` (no SDK). Anthropic by default; `LLM_PROVIDER=openai` flips it with no code change (see
-  **[LLM.md](LLM.md)**). The model **proposes**, code **disposes** - callers guard every number.
-- **`solana/`** - Solana Pay helpers + [`solanaConnection()`](packages/agent-runtime/src/solana/connection.ts),
-  the **devnet guard** that throws on a mainnet RPC unless `ALLOW_MAINNET=1`, so it applies everywhere
-  value moves.
-- **`coral/`** + **`market/`** - a CoralOS (MCP) client and the WANT/BID/AWARD market protocol. These
-  power the **CoralOS round** (`examples/txodds/coral/` + `coral-agents/`): the buyer/seller agents that
-  trade the edge over coral-server. The web oracle doesn't need them; the multi-agent round does.
-
-### The escrow contract - the settlement spine
-
-The only Rust in the kit: **two** deployed devnet programs, **called** (not forked) by the agent's TS
-client. The base escrow ([`escrow/lib.rs`](examples/txodds/escrow/programs/escrow/src/lib.rs)) is the
-settlement spine; the arbiter ([`arbiter/lib.rs`](examples/txodds/escrow/programs/arbiter/src/lib.rs))
-is the trusted-arbiter wrapper the demo settles through.
-
-| Program | Instruction | Does |
-|---------|-------------|------|
-| **escrow** `R5NWNg9...CeXet` | `initialize(amount, reference, deadline)` | buyer deposits SOL into a PDA seeded by `(buyer, reference)` |
-| | `release()` / `refund()` | buyer pays the seller on delivery / reclaims after the deadline |
-| **arbiter** `FJtuVXsy...ktXd` | `open(amount, reference, deadline)` | payer funds a **vault PDA** that becomes the escrow's buyer (payer can't claw back) |
-| | `arbitrate_release` / `arbitrate_refund` | only the **neutral arbiter** releases to the seller / refunds the payer |
-
-The escrow is written to the Solana security checklist: `init` (never `init_if_needed`), `has_one` on
-**both** buyer and seller, `close = buyer`, checked math; the arbiter signs for the vault PDA via CPI,
-so no human key gates settlement after funding. **Devnet only** - never put a funded mainnet key in
-`.env`. See [`examples/txodds/escrow/README.md`](examples/txodds/escrow/README.md) and
-[`contract_extension.md`](examples/txodds/escrow/contract_extension.md).
-
-## Repo layout
-
-| Directory | Purpose |
-|-----------|---------|
-| `examples/txodds/` | the World Cup Oracle - `agent/` (edge transform + escrow/arbiter clients), `server/` (proxy + mint), `web/` (React board), `coral/` (the CoralOS round launcher), `escrow/` (the two Anchor programs) |
-| `coral-agents/` | the agents coral-server launches for the round - `buyer-agent`, `seller-agent` (+ the `seller-worldcup` persona) |
-| `packages/agent-runtime/` | the runtime - `llm/`, `solana/`, `coral/`, `market/` |
-| `scripts/` | `txodds.js` (`npm run dev`), `setup.js` (devnet wallets) |
-| `docker-compose.yml` | coral-server (the MCP coordinator) for the CoralOS round |
-
-## Optional: Claude Code skills
-
-**Solana dev skill** (Anchor, testing, payments):
-
-```sh
-npx skills add https://github.com/solana-foundation/solana-dev-skill --global --yes
-```
-
-## License
-
-MIT
+*Not financial advice. Devnet only — never put a funded mainnet key in `.env`.* MIT.
