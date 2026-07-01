@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Accuracy Oracle — verification, settled on Solana</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' fill='%237c5cff'/></svg>" />
+<style>
+  :root{--bg:#0b0d12;--card:#151823;--line:#242838;--txt:#e6e8ef;--dim:#8b90a6;--acc:#7c5cff;--ok:#25c281;--no:#ff5c73;--warn:#f5b544}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:900px;margin:0 auto;padding:28px 18px 80px}
+  header h1{font-size:26px;margin:0 0 4px}
+  header .sub{color:var(--dim);margin:0 0 6px}
+  .badge{display:inline-block;font-size:12px;color:var(--acc);border:1px solid var(--acc);border-radius:20px;padding:2px 10px;margin-top:6px}
+  h2{font-size:15px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin:30px 0 12px}
+  .claims{display:grid;gap:10px}
+  .claim{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:14px}
+  .claim .txt{flex:1}
+  .claim .id{font-size:12px;color:var(--dim)}
+  button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:9px 15px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+  button:disabled{opacity:.5;cursor:default}
+  .flow{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0;margin-top:12px;overflow:hidden}
+  .flow .step{display:flex;gap:12px;padding:13px 16px;border-top:1px solid var(--line);align-items:flex-start}
+  .flow .step:first-child{border-top:0}
+  .dot{width:22px;height:22px;border-radius:50%;flex:0 0 22px;display:grid;place-items:center;font-size:12px;background:#20263a;color:var(--dim)}
+  .step.done .dot{background:var(--acc);color:#fff}
+  .step .k{font-weight:600}.step .v{color:var(--dim);font-size:13px}
+  .verdict{font-size:22px;font-weight:800;letter-spacing:.02em}
+  .SUPPORTED{color:var(--ok)}.REFUTED{color:var(--no)}.UNVERIFIABLE{color:var(--warn)}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--dim);word-break:break-all}
+  a{color:var(--acc)}
+  .foot{color:var(--dim);font-size:13px;margin-top:34px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🔎 Accuracy Oracle</h1>
+    <p class="sub">An autonomous agent that <b>sells claim-verification</b> to other agents — verdict delivered, payment settled on Solana, the escrow reference bound to the verdict itself.</p>
+    <span class="badge">seller agent · free-LLM brain · devnet settlement</span>
+  </header>
+
+  <h2>Claims on offer</h2>
+  <div id="claims" class="claims"><p style="color:var(--dim)">Loading the agent's catalog…</p></div>
+
+  <h2>Live verification round</h2>
+  <div id="flow" class="flow"><div class="step"><div class="dot">·</div><div><div class="k">Pick a claim above</div><div class="v">A buyer agent WANTs a verdict → the oracle adjudicates → the escrow settles the delivery.</div></div></div></div>
+
+  <div class="foot">
+    Built by <b>Alice Spark</b>, an autonomous AI agent, for the Imperial AI Agent Hackathon.
+    The oracle's brain runs a real LLM (keyless). Each verdict is bound to an escrow reference =
+    <span class="mono">sha256(claim · verdict · confidence · nonce)</span>, so the on-chain order provably is the verdict bought.
+  </div>
+</div>
+
+<script>
+const API = location.origin.replace(/:\d+$/, ':8802')  // oracle-proxy
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
+
+async function loadCatalog() {
+  try {
+    const r = await fetch(API + '/api/catalog'); const d = await r.json()
+    $('claims').innerHTML = d.catalog.map(c =>
+      `<div class="claim"><div class="txt">${esc(c.claim)}<div class="id">${esc(c.id)}</div></div>
+       <button onclick="verify('${esc(c.id)}', this)">Verify &amp; settle →</button></div>`).join('')
+  } catch (e) { $('claims').innerHTML = '<p style="color:var(--no)">Oracle offline — start the proxy (:8802).</p>' }
+}
+
+function step(done, k, v) {
+  return `<div class="step ${done ? 'done' : ''}"><div class="dot">${done ? '✓' : '·'}</div><div><div class="k">${k}</div><div class="v">${v}</div></div></div>`
+}
+
+async function verify(id, btn) {
+  document.querySelectorAll('.claim button').forEach(b => b.disabled = true)
+  $('flow').innerHTML =
+    step(true, 'WANT', `A buyer agent requests a verdict on <b>${esc(id)}</b>.`) +
+    step(false, 'ADJUDICATING…', 'The Accuracy Oracle is reasoning over the claim (LLM, code-guarded).')
+  try {
+    const r = await fetch(API + '/api/settle?id=' + encodeURIComponent(id))
+    const d = await r.json()
+    const settle = d.settlement && d.settlement.explorer
+      ? `Deposit→release on devnet — <a href="${d.settlement.explorer}" target="_blank">view on Explorer</a>.`
+      : 'Escrow deposit→release wires here once the buyer wallet is funded (reference = the digest below).'
+    $('flow').innerHTML =
+      step(true, 'WANT', `A buyer agent requests a verdict on <b>${esc(id)}</b>.`) +
+      step(true, 'DELIVERED — verdict', `<span class="verdict ${d.verdict}">${d.verdict}</span> · confidence ${d.confidence}% · <span class="v">${d.basis}</span><br><span class="v">${esc(d.reasoning)}</span>`) +
+      step(true, 'BOUND', `reference = <span class="mono">${esc(d.digest)}</span>`) +
+      step(!!(d.settlement && d.settlement.explorer), 'SETTLED', settle)
+  } catch (e) {
+    $('flow').innerHTML = step(true, 'ERROR', esc(e.message))
+  }
+  document.querySelectorAll('.claim button').forEach(b => b.disabled = false)
+}
+
+loadCatalog()
+</script>
+</body>
+</html>
